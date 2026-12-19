@@ -1,9 +1,9 @@
 # Live Bilingual Captions
 
-> **macOS 26 이상 전용입니다.** 음성 인식·번역을 macOS 26 에만 있는 Apple 프레임워크
-> (`SpeechAnalyzer`, `Translation`)로 처리하므로 Windows·Linux·iOS 에서는 동작하지 않고,
-> 이식하려면 인식·번역 엔진부터 새로 골라야 합니다. 서명·공증된 배포본은 없습니다 —
-> 직접 빌드해서 씁니다.
+> **이 문서는 macOS 26 이상용 앱입니다.** 음성 인식·번역을 macOS 26 에만 있는 Apple 프레임워크
+> (`SpeechAnalyzer`, `Translation`)로 처리합니다. 서명·공증된 배포본은 없습니다 — 직접 빌드해서 씁니다.
+>
+> **Windows·Linux 는 [`desktop/`](desktop/README.md)** 의 Python 판을 쓰세요(Whisper + M2M100, 역시 무료·기기 안).
 
 두 언어(기본 한국어·영어) 음성을 듣고 원문과 번역을 항상 위에 뜨는 오버레이로 표시하는 macOS 앱입니다.
 자막은 발화 하나가 아니라 **최근 발화 목록**입니다 — 말이 끊이지 않아도 이전 문장이

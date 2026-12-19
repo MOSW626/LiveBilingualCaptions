@@ -63,3 +63,11 @@ Keychain Access → 인증서 지원 → 인증서 생성 →
 ## 문서
 - 설계: `docs/superpowers/specs/2026-09-16-live-bilingual-captions-design.md`
 - 계획: `docs/superpowers/plans/2026-09-16-live-bilingual-captions-rewrite.md`
+
+## Windows·Linux 판 (`desktop/`, Python)
+- 설계 `docs/superpowers/specs/2026-12-19-desktop-windows-linux-design.md`, 계획 `docs/superpowers/plans/2026-12-19-desktop-windows-linux.md`.
+- venv: `cd desktop && python3.13 -m venv .venv && .venv/bin/pip install -e '.[dev]'` (3.14는 일부 휠 없음).
+- 테스트: `desktop/.venv/bin/pytest desktop/tests -q`. 실음성: `desktop/.venv/bin/python desktop/scripts/probe.py --pair ko,en x.wav`.
+- 실행(맥은 마이크만): `desktop/.venv/bin/live-captions`. 설정 `~/.config/LiveBilingualCaptions/settings.json`.
+- 번역은 M2M100(MIT). Argos는 ko→en 환각, NLLB는 비상업 라이선스라 뺐다. `argostranslate`·PyTorch 의존 금지(수 GB).
+- Windows·Linux 실기기는 확인 못 한다 — CI(`.github/workflows/desktop.yml`)가 설치·테스트만 본다.
