@@ -127,11 +127,12 @@ public enum CaptionSegmenter {
     /// 글자는 한글 완성형 음절보다 훨씬 좁아서(버그 수정: 코드 리뷰) 같은 안전망을
     /// 그대로 쓰면 영문 자막이 실제로 들어갈 수 있는 것보다 훨씬 일찍 끊긴다.
     /// 한국어는 Apple SD Gothic Neo(SwiftUI `.system` 폰트가 한글에서 실제로 대체하는
-    /// 폰트)를, 그 외(지금 테이블엔 영어뿐이다)는 시스템 폰트 자체를 쓴다.
+    /// 폰트)를, 그 외(로마자·데바나가리)는 시스템 폰트 자체를 쓴다.
     private static func representativeGlyphWidth(fontSize: CGFloat, language: CaptionLanguage) -> CGFloat {
         let fontName: String
         let sample: String
-        if language == .korean {
+        // ponytail: 일·중은 한글 표본으로 근사한다 — 셋 다 전각이라 폭이 거의 같다.
+        if language.isFullWidthScript {
             fontName = "AppleSDGothicNeo-SemiBold"
             sample = "안녕하세요오늘회의를시작하겠습니다첫번째안건은"
         } else {

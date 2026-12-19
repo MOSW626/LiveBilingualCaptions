@@ -6,7 +6,7 @@ import CaptionsCore
 /// 그래서 여기엔 onChange가 따로 없다: 값을 세팅하는 것 자체가 적용이다.
 struct SettingsView: View {
     @Binding var settings: CaptionsCore.Settings
-    var table: LanguageTable
+    private var table: LanguageTable { settings.languageTable }
     var availability: LanguageAvailabilityState
     /// 키 저장 성공 시 AppDelegate 가 번역기의 보정기를 다시 연결하도록 알린다.
     /// 토글을 켠 뒤 처음 키를 저장하는 순간에도(재토글·재실행 없이) 반영되려면 필요하다.
@@ -14,6 +14,7 @@ struct SettingsView: View {
 
     @State private var apiKey = ""
     @State private var keySaveStatus = ""
+    @State private var termsText = ""
 
     var body: some View {
         Form {
@@ -36,6 +37,12 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Section("언어") {
+                Picker("언어 1", selection: pairSelection(0)) {
+                    ForEach(CaptionLanguage.catalog) { Text($0.displayName).tag($0.id) }
+                }
+                Picker("언어 2", selection: pairSelection(1)) {
+                    ForEach(CaptionLanguage.catalog) { Text($0.displayName).tag($0.id) }
+                }
                 Picker("인식 언어", selection: languageSelection) {
                     Text("자동").tag("auto")
                     ForEach(table.languages) { language in
@@ -46,7 +53,7 @@ struct SettingsView: View {
                 // 자동 모드는 문장을 보고 언어를 추측하지 않는다 — 한국어·영어 인식을
                 // 동시에 돌려 신뢰도가 높은 쪽을 그때그때 채택한다. 정확하지만 연산은
                 // 배로 든다.
-                Text("자동 모드는 한국어·영어 인식을 동시에 돌려 신뢰도가 높은 쪽을 채택합니다. 연산을 두 배로 씁니다.")
+                Text("자동 모드는 \(table.languages[0].displayName)·\(table.languages[1].displayName) 인식을 동시에 돌려 신뢰도가 높은 쪽을 채택하고, 상대 언어로 번역합니다. 연산을 두 배로 씁니다. 처음 고른 언어는 음성 모델을 내려받느라 시작이 늦을 수 있습니다.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if table.languages.count >= 3 {
@@ -63,6 +70,14 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            }
+            Section("용어집") {
+                TextField("이름·전문 용어 (쉼표나 줄바꿈으로 구분)", text: $termsText, axis: .vertical)
+                    .lineLimit(2...6)
+                Button("용어집 적용") { settings.customTerms = parsedTermsText }
+                .disabled(parsedTermsText == settings.customTerms)
+                Text("적어 둔 단어를 인식기가 처음부터 우선 알아듣습니다(사람 이름, 회사·과목명 등). 적용하면 듣기가 잠깐 다시 시작됩니다.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("자막") {
                 Slider(value: $settings.fontSize, in: 14...40, step: 1) {
@@ -121,7 +136,10 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 420)
-        .onAppear { loadStoredKey() }
+        .onAppear {
+            loadStoredKey()
+            termsText = settings.customTerms.joined(separator: ", ")
+        }
     }
 
     private var keychainAccount: String {
@@ -149,6 +167,24 @@ struct SettingsView: View {
         }
         keySaveStatus = "키를 저장했습니다"
         onAPIKeySaved() // 저장에 성공했을 때만 보정기를 갱신한다
+    }
+
+    private var parsedTermsText: [String] {
+        termsText.split(whereSeparator: { $0 == "," || $0.isNewline })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    /// 언어쌍의 한 칸. 다른 칸과 같은 언어를 고르면 두 칸을 맞바꾼다 — 같은 언어 둘은 쌍이 아니다.
+    private func pairSelection(_ index: Int) -> Binding<String> {
+        Binding(
+            get: { table.languages[index].id },
+            set: { picked in
+                var pair = table.languages.map(\.id)
+                if pair[1 - index] == picked { pair[1 - index] = pair[index] }
+                pair[index] = picked
+                settings.languagePair = pair
+            })
     }
 
     private var languageSelection: Binding<String> {

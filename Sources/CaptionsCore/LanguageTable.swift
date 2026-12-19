@@ -29,6 +29,41 @@ public struct CaptionLanguage: Sendable, Equatable, Identifiable {
         uniqueRanges: [],
         sharedRanges: [0x41...0x5A, 0x61...0x7A])
 
+    /// 로마자(악센트 포함). 서유럽 언어끼리는 글자만으로 못 가른다 — 자동 모드의 실제 판정은
+    /// 인식기 두 벌의 신뢰도(`SpeechPipeline`)가 하므로 여기 범위는 보조 근거일 뿐이다.
+    private static let latin: [ClosedRange<UInt32>] = [0x41...0x5A, 0x61...0x7A, 0xC0...0x24F]
+    private static let han: [ClosedRange<UInt32>] = [0x4E00...0x9FFF, 0x3400...0x4DBF]
+
+    private static func latinLanguage(_ id: String, _ name: String) -> CaptionLanguage {
+        CaptionLanguage(locale: Locale(identifier: id), displayName: name, uniqueRanges: [], sharedRanges: latin)
+    }
+
+    public static let japanese = CaptionLanguage(
+        locale: Locale(identifier: "ja-JP"), displayName: "일본어",
+        uniqueRanges: [0x3040...0x309F, 0x30A0...0x30FF], sharedRanges: han)
+    public static let chinese = CaptionLanguage(
+        locale: Locale(identifier: "zh-CN"), displayName: "중국어",
+        uniqueRanges: [], sharedRanges: han)
+    public static let hindi = CaptionLanguage(
+        locale: Locale(identifier: "hi-IN"), displayName: "힌디어",
+        uniqueRanges: [0x0900...0x097F], sharedRanges: [])
+    public static let spanish = latinLanguage("es-ES", "스페인어")
+    public static let french = latinLanguage("fr-FR", "프랑스어")
+    public static let german = latinLanguage("de-DE", "독일어")
+    public static let italian = latinLanguage("it-IT", "이탈리아어")
+    public static let portuguese = latinLanguage("pt-BR", "포르투갈어")
+
+    /// 언어쌍으로 고를 수 있는 전부. 기준: 이 맥(macOS 26)에서 `SpeechTranscriber`
+    /// 인식과 `Translation` 번역을 **둘 다** 지원하는 언어(2026-12-19 실측, 각각 45·47개의 교집합).
+    public static let catalog: [CaptionLanguage] = [
+        .korean, .english, .japanese, .chinese, .spanish, .french, .german, .italian, .portuguese, .hindi,
+    ]
+
+    /// 한 글자가 대략 정사각형(전각)인 문자 체계. 자막 줄 길이 상한을 잴 때 쓴다.
+    public var isFullWidthScript: Bool {
+        ["ko", "ja", "zh"].contains(locale.language.languageCode?.identifier)
+    }
+
     func uniqueHits(in scalars: String.UnicodeScalarView) -> Int {
         scalars.count { s in uniqueRanges.contains { $0.contains(s.value) } }
     }
@@ -45,6 +80,14 @@ public struct LanguageTable: Sendable {
     public init(languages: [CaptionLanguage]) { self.languages = languages }
 
     public static let `default` = LanguageTable(languages: [.korean, .english])
+
+    /// 설정에 저장된 언어쌍 ID 두 개로 테이블을 만든다. 모르는 ID·같은 언어 두 번·개수
+    /// 불일치면 기본(한·영)으로 돌아간다 — 설정 하나 때문에 앱이 못 뜨게 하지 않는다.
+    public static func pair(_ ids: [String]) -> LanguageTable {
+        let languages = ids.compactMap { id in CaptionLanguage.catalog.first { $0.id == id } }
+        guard languages.count == 2, languages[0] != languages[1] else { return .default }
+        return LanguageTable(languages: languages)
+    }
 
     public func language(id: String) -> CaptionLanguage? {
         languages.first { $0.id == id }

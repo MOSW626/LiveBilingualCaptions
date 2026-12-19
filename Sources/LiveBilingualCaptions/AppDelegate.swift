@@ -54,20 +54,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var languageMode: LanguageMode { settingsStore.value.languageMode }
+    private var table: LanguageTable { settingsStore.value.languageTable }
 
     /// 설정에서 만든 소스·언어·민감도의 스냅샷. 모든 시작/재구성이 이 경로를 지난다.
     /// 자동 모드에서는 `secondaryLanguage`에 나머지 한 언어를 실어, 파이프라인이 두 벌을
-    /// 동시에 돌리게 한다(한국어/영어 두 언어만 다루므로 고정 쌍이다).
+    /// 동시에 돌리게 한다(설정의 언어쌍 두 개를 다루므로 상대 언어는 늘 하나다).
     private var currentConfiguration: PipelineConfiguration {
         let secondary: CaptionLanguage?
         if case .auto = languageMode {
-            secondary = currentLanguage == .korean ? .english : .korean
+            secondary = table.target(for: currentLanguage)
         } else {
             secondary = nil
         }
         return PipelineConfiguration(source: settingsStore.value.audioSource, language: currentLanguage,
                                       sensitivity: settingsStore.value.detectorSensitivity,
-                                      secondaryLanguage: secondary)
+                                      secondaryLanguage: secondary,
+                                      customTerms: settingsStore.value.customTerms)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -116,7 +118,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.audioSourceName = settings.audioSource.displayName
         updateSegmentCaps(panelWidth: settings.panelWidth ?? PanelFrame.defaultWidth, fontSize: settings.fontSize)
         translator.preferredTargetID = settings.preferredTargetID
-        currentLanguage = resolveCurrentLanguage(for: settings.languageMode) // didSet이 syncLanguage()를 부른다
+        translator.table = settings.languageTable
+        currentLanguage = resolveCurrentLanguage(for: settings) // didSet이 syncLanguage()를 부른다
         refreshLanguagePairAvailability()
     }
 
@@ -125,17 +128,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `CaptionState.segmentCapsByLanguage`를 채운다 — 자동 모드는 화면에 한국어·영어
     /// 줄이 섞여 있을 수 있어서 상한 하나로는 부족하다(버그 수정: 코드 리뷰).
     private func updateSegmentCaps(panelWidth: Double, fontSize: Double) {
-        state.segmentCapsByLanguage = Dictionary(uniqueKeysWithValues: LanguageTable.default.languages.map { language in
+        // 카탈로그 전체(10개)를 잰다 — 언어쌍을 바꿀 때마다 다시 잴 필요가 없게.
+        state.segmentCapsByLanguage = Dictionary(uniqueKeysWithValues: CaptionLanguage.catalog.map { language in
             (language.id, CaptionSegmenter.recommendedCap(panelWidth: panelWidth, fontSize: fontSize, language: language))
         })
     }
 
-    /// languageMode 에서 파생되는 인식 언어. 자동 모드의 시작(추정) 언어는 항상 한국어다 —
+    /// languageMode 에서 파생되는 인식 언어. 자동 모드의 시작(추정) 언어는 언어쌍의 첫 언어다 —
     /// 실제로는 두 언어를 동시에 듣기 시작하고, 첫 발화가 확정되면 신뢰도가 이 값을 갈아친다.
-    private func resolveCurrentLanguage(for mode: LanguageMode) -> CaptionLanguage {
-        switch mode {
-        case .auto: .korean
-        case .fixed(let id): LanguageTable.default.language(id: id) ?? .korean
+    /// 설정을 통째로 받는 이유: 적용 도중엔 `settingsStore` 가 아직 옛 값이다.
+    private func resolveCurrentLanguage(for settings: CaptionsCore.Settings) -> CaptionLanguage {
+        let table = settings.languageTable
+        return switch settings.languageMode {
+        case .auto: table.languages[0]
+        case .fixed(let id): table.language(id: id) ?? table.languages[0]
         }
     }
 
@@ -143,11 +149,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 언어팩 다운로드 시트도 이 쌍을 보고 뜬다.
     private func syncLanguage() {
         state.sourceLanguage = currentLanguage
-        state.targetLanguage = LanguageTable.default.target(
-            for: currentLanguage, preferredID: settingsStore.value.preferredTargetID) ?? .english
+        state.targetLanguage = table.target(
+            for: currentLanguage, preferredID: settingsStore.value.preferredTargetID) ?? table.languages[1]
         switch languageMode {
         case .auto: state.languageTitle = "자동"
-        case .fixed(let id): state.languageTitle = LanguageTable.default.language(id: id)?.displayName ?? id
+        case .fixed(let id): state.languageTitle = table.language(id: id)?.displayName ?? id
         }
     }
 
@@ -216,8 +222,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 판단(무엇이 바뀌었는지, 재구성이 필요한지)은 `applySettingsChange`(CaptionsCore)가
     /// 순수하게 하고, 여기서는 그 결과를 받아 저장·화면 갱신·후속 작업만 한다.
     @discardableResult
-    private func performApply(_ new: CaptionsCore.Settings) -> Bool {
+    private func performApply(_ requested: CaptionsCore.Settings) -> Bool {
         let old = settingsStore.value
+        var new = requested
+        // 고정 언어가 새 언어쌍에서 빠졌으면 자동으로 돌린다 — 쌍 밖의 언어를 들을 수는 없다.
+        if case .fixed(let id) = new.languageMode, new.languageTable.language(id: id) == nil {
+            new.languageMode = .auto
+        }
         guard old != new else { return false }
 
         // hot swap 판정에 쓸 "전"의 값. 아래에서 currentLanguage·controller 상태가
@@ -225,8 +236,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let oldLanguage = currentLanguage
         let wasListening = controller.state == .listening
 
-        if new.languageMode != old.languageMode {
-            currentLanguage = resolveCurrentLanguage(for: new.languageMode)
+        if new.languagePair != old.languagePair { translator.table = new.languageTable }
+        if new.languageMode != old.languageMode || new.languagePair != old.languagePair {
+            currentLanguage = resolveCurrentLanguage(for: new)
         }
         settingsStore.value = new
         new.save(to: .standard)
@@ -296,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 음성 locale 지원 여부와 번역의 방향별 상태를 조회해 설정 창의 비활성/다운로드 안내를
     /// 갱신한다. 세대 관리는 `LanguageAvailabilityState` 안에서 한다.
     private func refreshLanguagePairAvailability() {
-        let table = LanguageTable.default
+        let table = self.table
         let source = currentLanguage
         let preferredID = settingsStore.value.preferredTargetID
         Task { [weak self] in
@@ -392,7 +404,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let view = SettingsView(
             settings: Binding(get: { self.settingsStore.value }, set: { self.apply($0) }),
-            table: .default,
             availability: availability,
             onAPIKeySaved: { [weak self] in self?.updateRefiner() })
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 480),
@@ -583,15 +594,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
-    /// 수동 한국어/영어 전환과 설정의 fixed ID가 같은 configuration 경로를 탄다 —
-    /// 둘 다 `apply(_ new: Settings)` 하나를 거친다.
+    /// 수동 언어 전환(자동 → 첫 언어 → 둘째 언어 → 자동)과 설정의 fixed ID가 같은
+    /// configuration 경로를 탄다 — 둘 다 `apply(_ new: Settings)` 하나를 거친다.
     private func cycleLanguage() {
         var new = settingsStore.value
+        let (first, second) = (table.languages[0].id, table.languages[1].id)
         switch languageMode {
         case .auto:
-            new.languageMode = .fixed(CaptionLanguage.korean.id)
-        case .fixed(let id) where id == CaptionLanguage.korean.id:
-            new.languageMode = .fixed(CaptionLanguage.english.id)
+            new.languageMode = .fixed(first)
+        case .fixed(let id) where id == first:
+            new.languageMode = .fixed(second)
         case .fixed:
             new.languageMode = .auto
         }

@@ -76,6 +76,7 @@ public final class PipelineController {
                live.sensitivity == target.sensitivity,
                live.language != target.language,
                live.secondaryLanguage == target.secondaryLanguage,
+               live.customTerms == target.customTerms,
                pipeline.isListening {
                 attempted = target
                 if await pipeline.switchLanguage(to: target.language, generation: generationAtStart) {

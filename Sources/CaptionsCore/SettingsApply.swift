@@ -12,7 +12,7 @@ extension PipelineController: ReconfigureRequesting {}
 /// 설정 적용 한 번의 판단 결과. 어떤 종류의 변경이었는지와 실제로 재구성을 요청했는지를
 /// 함께 담아, 호출자가 후속 작업(캡션 무효화, 언어쌍 재조회, 타이머 재설정)을 결정한다.
 public struct SettingsApplyResult: Sendable, Equatable {
-    /// 오디오 소스·언어 모드·감지 민감도 중 하나라도 바뀌었다 — 파이프라인 구성 자체가 달라진다.
+    /// 오디오 소스·언어 모드·감지 민감도·언어쌍·용어집 중 하나라도 바뀌었다 — 파이프라인 구성 자체가 달라진다.
     public let captureChanged: Bool
     /// 번역 방향에 영향을 주는 변경(기본 대상·언어 모드) — 언어쌍 가용성을 다시 조회해야 한다.
     public let pairChanged: Bool
@@ -37,8 +37,11 @@ public func applySettingsChange(
     let captureChanged = old.audioSource != new.audioSource
         || old.languageMode != new.languageMode
         || old.detectorSensitivity != new.detectorSensitivity
+        || old.languagePair != new.languagePair
+        || old.customTerms != new.customTerms
     let pairChanged = old.preferredTargetID != new.preferredTargetID
         || old.languageMode != new.languageMode
+        || old.languagePair != new.languagePair
     let holdChanged = old.captionHoldSeconds != new.captionHoldSeconds
 
     var didReconfigure = false

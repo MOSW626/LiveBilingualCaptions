@@ -13,13 +13,16 @@ public struct PipelineConfiguration: Sendable, Equatable {
     /// 이 언어, 두 벌을 동시에 돌려 발화마다 신뢰도로 고른다(스펙 §2). 하드 제약(실측):
     /// 분석기 하나에 전사기 둘을 물리면 SIGTRAP이라 언어별로 분석기 자체를 두 벌 쓴다.
     public var secondaryLanguage: CaptionLanguage?
+    /// 사용자 용어집. 실행 시작부터 인식기 힌트(`setContext`)의 맨 앞에 고정으로 들어간다.
+    public var customTerms: [String]
 
     public init(source: AudioSourceKind, language: CaptionLanguage, sensitivity: DetectorSensitivity,
-                secondaryLanguage: CaptionLanguage? = nil) {
+                secondaryLanguage: CaptionLanguage? = nil, customTerms: [String] = []) {
         self.source = source
         self.language = language
         self.sensitivity = sensitivity
         self.secondaryLanguage = secondaryLanguage
+        self.customTerms = customTerms
     }
 }
 
@@ -804,6 +807,7 @@ public final class SpeechPipeline {
             self.id = id
             self.configuration = configuration
             self.language = configuration.language
+            contextExtractor.pinned = configuration.customTerms
         }
     }
 
@@ -923,6 +927,9 @@ public final class SpeechPipeline {
 
         let results = try await session.start(format: analysisFormat, input: queue, runID: run.id, language: run.language)
         try checkAlive(run)
+        if !run.contextExtractor.pinned.isEmpty {
+            await session.setContext(run.contextExtractor.terms(for: run.language))
+        }
 
         run.resultsTask = Task { [weak self] in
             await self?.consume(results, run: run)
@@ -1001,6 +1008,10 @@ public final class SpeechPipeline {
         try checkAlive(run)
         let streamB = try await sessionB.start(format: analysisFormat, input: queueB, runID: run.id, language: secondaryLanguage)
         try checkAlive(run)
+        if !run.contextExtractor.pinned.isEmpty {
+            await sessionA.setContext(run.contextExtractor.terms(for: primaryLanguage))
+            await sessionB.setContext(run.contextExtractor.terms(for: secondaryLanguage))
+        }
 
         let (merged, continuation) = AsyncThrowingStream<TranscriptionChunk, any Error>.makeStream()
         let arbitrator = DualArbitrator(initialWinner: run.language, clock: autoModeGrace, continuation: continuation)

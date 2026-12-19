@@ -42,6 +42,11 @@ public enum RefinementProvider: String, Codable, Sendable, CaseIterable {
 public struct Settings: Codable, Equatable, Sendable {
     public var languageMode: LanguageMode
     public var preferredTargetID: String?
+    /// 다룰 두 언어의 ID(`CaptionLanguage.catalog`). 자동 모드는 이 둘을 동시에 듣고,
+    /// 번역 대상은 늘 상대 언어다.
+    public var languagePair: [String]
+    /// 사용자가 직접 넣은 용어(이름·전문어). 세션 시작부터 인식기 힌트로 들어간다.
+    public var customTerms: [String]
     public var audioSource: AudioSourceKind
     public var fontSize: Double
     public var captionHoldSeconds: Double
@@ -68,6 +73,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public static let captionHistoryCountRange = 1...10
     public static let defaultOpenAIModel = OpenAIRefiner.defaultModel
 
+    public static let defaultLanguagePair = [CaptionLanguage.korean.id, CaptionLanguage.english.id]
+
     public static let `default` = Settings(
         languageMode: .auto,
         preferredTargetID: nil,
@@ -85,6 +92,9 @@ public struct Settings: Codable, Equatable, Sendable {
         panelOriginY: nil,
         panelWidth: nil)
 
+    /// 지금 쓰는 언어 테이블. 감지·번역 대상·자동 모드 상대 언어가 전부 이걸 읽는다.
+    public var languageTable: LanguageTable { .pair(languagePair) }
+
     public init(
         languageMode: LanguageMode,
         preferredTargetID: String?,
@@ -100,10 +110,14 @@ public struct Settings: Codable, Equatable, Sendable {
         overlayLocked: Bool = false,
         panelOriginX: Double?,
         panelOriginY: Double?,
-        panelWidth: Double?
+        panelWidth: Double?,
+        languagePair: [String] = Settings.defaultLanguagePair,
+        customTerms: [String] = []
     ) {
         self.languageMode = languageMode
         self.preferredTargetID = preferredTargetID
+        self.languagePair = languagePair
+        self.customTerms = customTerms
         self.audioSource = audioSource
         self.fontSize = fontSize
         self.captionHoldSeconds = captionHoldSeconds
@@ -124,6 +138,7 @@ public struct Settings: Codable, Equatable, Sendable {
         case detectorSensitivity, refinementEnabled, refinementProvider, openAIModel
         case captionHistoryCount, captionLogEnabled, overlayLocked
         case panelOriginX, panelOriginY, panelWidth
+        case languagePair, customTerms
     }
 
     /// `captionHistoryCount`는 옛 저장값엔 없을 수 있는 non-optional 필드다 — 없으면
@@ -133,6 +148,9 @@ public struct Settings: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         languageMode = try container.decode(LanguageMode.self, forKey: .languageMode)
         preferredTargetID = try container.decodeIfPresent(String.self, forKey: .preferredTargetID)
+        languagePair = try container.decodeIfPresent([String].self, forKey: .languagePair)
+            ?? Settings.defaultLanguagePair
+        customTerms = try container.decodeIfPresent([String].self, forKey: .customTerms) ?? []
         audioSource = try container.decode(AudioSourceKind.self, forKey: .audioSource)
         fontSize = try container.decode(Double.self, forKey: .fontSize)
         captionHoldSeconds = try container.decode(Double.self, forKey: .captionHoldSeconds)

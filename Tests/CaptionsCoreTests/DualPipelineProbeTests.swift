@@ -81,7 +81,11 @@ private final class FileAudioSource: AudioSource {
     let all: [(file: String, expected: CaptionLanguage, expectedTexts: [String]?)] = [
         ("ko.aiff", .korean, nil),
         ("en.aiff", .english, ["Hello, everyone.", "Let us start today's meeting.", "The 1st item is the schedule."]),
+        ("ja.aiff", .japanese, nil),
     ]
+    // 언어쌍(예: "ja-JP,en-US"). 기본은 한·영.
+    let pair = LanguageTable.pair((ProcessInfo.processInfo.environment["LBC_DUAL_PROBE_PAIR"] ?? "ko-KR,en-US")
+        .split(separator: ",").map(String.init)).languages
     let cases = order.split(separator: ",").compactMap { key in all.first { $0.file.hasPrefix(key) } }
 
     for testCase in cases {
@@ -104,8 +108,8 @@ private final class FileAudioSource: AudioSource {
         }
         controller.onState = { state in if state == .stopped { stopped = true } }
 
-        let config = PipelineConfiguration(source: .microphone, language: .korean, sensitivity: .medium,
-                                           secondaryLanguage: .english)
+        let config = PipelineConfiguration(source: .microphone, language: pair[0], sensitivity: .medium,
+                                           secondaryLanguage: pair[1])
         controller.requestStart(configuration: config)
 
         // 모델 로딩 + 파일 재생 + 확정까지 넉넉히 기다리되 영원히 걸지 않는다. 프로세스의

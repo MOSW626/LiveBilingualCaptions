@@ -48,8 +48,15 @@ public struct ContextHintExtractor: Sendable {
         return addedNewTerm
     }
 
-    /// 지금 이 언어에 대해 analyzer에 넘길 힌트 목록. 최신·빈도 순으로 정렬해 ≤ `maxTerms`개만.
+    /// 사용자 용어집. 언어와 무관하게 항상 힌트 맨 앞에 붙는다(`maxTerms` 상한 밖).
+    public var pinned: [String] = []
+
+    /// 지금 이 언어에 대해 analyzer에 넘길 힌트 목록. 용어집 + 학습분(최신·빈도 순 ≤ `maxTerms`개).
     public func terms(for language: CaptionLanguage) -> [String] {
+        pinned + learnedTerms(for: language).filter { !pinned.contains($0) }
+    }
+
+    private func learnedTerms(for language: CaptionLanguage) -> [String] {
         guard let stats = statsByLanguage[language.id] else { return [] }
         return stats
             .filter { term, stat in Self.qualifies(term, count: stat.count, language: language) }

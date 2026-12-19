@@ -21,7 +21,8 @@ public typealias TranslateFunction = @Sendable (String, CaptionLanguage, Caption
 /// 2단 번역. 1단은 온디바이스로 즉시, 2단은 확정 전사에만 LLM 보정.
 @MainActor
 public final class Translator {
-    private let table: LanguageTable
+    /// 언어쌍 설정이 바뀌면 AppDelegate 가 갈아 끼운다.
+    public var table: LanguageTable
     private let translate: TranslateFunction
     private struct SubmissionKey: Equatable {
         let text: String
