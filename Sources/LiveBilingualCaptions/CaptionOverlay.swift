@@ -42,6 +42,9 @@ struct CaptionOverlay: View {
                             .font(.system(size: state.fontSize * 0.8, weight: .medium))
                             .foregroundStyle(.white.opacity(dim * 0.72))
                             .animation(.easeInOut(duration: 0.2), value: entry.translated)
+                            // 번역은 원문보다 길 수 있다(한 → 영 두 줄 원문 = 세 줄, 2026-12-19 실측).
+                            // 원문처럼 미리 쪼갤 수 없으니 줄 수를 막지 않는다 — 창이 높이를 따라 자란다.
+                            .lineLimit(nil)
                     }
                 }
                 .lineLimit(2)

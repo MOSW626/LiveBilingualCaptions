@@ -66,12 +66,20 @@ import Testing
     // 다음 final이 와야 스트림에 실제로 나온다. 시간 구간을 충분히 벌려(tolerance 밖)
     // 서로 짝짓지 않게 한다.
     koreanSession.emit("로보틱스 로보틱스", isFinal: true, start: 0, end: 1, confidence: 0.9)
+    // 두 세션은 각자 태스크로 중재자에 들어가 도착 순서가 보장되지 않는다. 영어가 먼저
+    // 닿으면 한국어 [0,1]이 "이미 지난 구간"으로 버려져 아래 대기가 영원히 멈췄다
+    // (CLAUDE.md의 "200개쯤에서 0% CPU로 멈춤"의 한 원인). 한국어가 먼저 닿게 한다.
+    try? await Task.sleep(for: .milliseconds(100))
     englishSession.emit("Anthropic", isFinal: true, start: 5, end: 6, confidence: 0.9) // 위 한국어 final을 채택시킨다
     await harness.waitForEvent { if case .transcript(let e) = $0.kind { return e.isFinal && e.text == "로보틱스 로보틱스" }; return false }
 
     koreanSession.emit("확인", isFinal: true, start: 10, end: 10.5, confidence: 0.9) // 위 영어 final을 채택시킨다
     await harness.waitForEvent { if case .transcript(let e) = $0.kind { return e.isFinal && e.text == "Anthropic" }; return false }
 
+    // setContext는 이벤트를 내보낸 뒤 비동기로 불린다 — 바로 검사하면 가끔 아직 안 왔다.
+    for _ in 0..<40 where !englishSession.state.wrapped.contextCalls.contains(where: { $0.contains("Anthropic") }) {
+        try? await Task.sleep(for: .milliseconds(50))
+    }
     #expect(koreanSession.state.wrapped.contextCalls.contains { $0.contains("로보틱스") })
     #expect(englishSession.state.wrapped.contextCalls.contains { $0.contains("Anthropic") })
     // 서로 새는 게 없다 — 영어 용어가 한국어 세션에, 한국어 용어가 영어 세션에 들어가지 않는다.

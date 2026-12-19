@@ -45,17 +45,17 @@ import Testing
     #expect(!segments[1].isComplete)
 }
 
-@Test func 공백_없는_긴_덩어리는_중간에서_억지로_끊지_않는다() {
-    // 단어 경계가 전혀 없으면(공백 없는 한 토큰) cap을 넘어도 그대로 키운다 —
-    // 스펙 §2: "단어 경계가 없으면 글자 수로 자른다"가 아니라 "가능하면" 경계에서
-    // 자르라는 요구이고, 여기서는 글자 수 강제 절단 대신 계속 키우는 쪽을 택했다
-    // (강제로 자르면 자모/단어를 반으로 쪼갤 위험이 있고, 실제 발화에 공백 없이
-    // 48자를 넘는 한 덩어리가 나올 일은 거의 없다).
-    let oneLongToken = String(repeating: "가", count: 50)
-    let segments = CaptionSegmenter.segment(oneLongToken, isFinal: false)
-    #expect(segments.count == 1)
-    #expect(segments[0].text == oneLongToken)
-    #expect(!segments[0].isComplete)
+@Test func 공백_없는_긴_덩어리도_cap에서_끊는다() {
+    // 예전엔 공백이 없으면 끊지 않았다(한·영만 다루던 시절 "공백 없이 48자 넘는 덩어리는
+    // 없다"). 일본어·중국어는 공백을 아예 안 쓴다 — 부호 없이 길게 말하면 줄이 끝없이 자라
+    // `.lineLimit(2)`가 꼬리(방금 한 말)를 잘랐다(2026-12-19 실측: 일본어 73자 = 3줄).
+    // `Character`는 자소 묶음이라 글자 단위로 끊어도 음절·문자가 쪼개지지 않는다.
+    let ja = "今日はロボット工学の基礎について話しますまず最初にセンサーの種類を説明します次に"
+    let segments = CaptionSegmenter.segment(ja, isFinal: false, cap: 20)
+    #expect(segments.allSatisfy { $0.text.count <= 20 })
+    #expect(segments.map(\.text).joined() == ja)
+    #expect(segments.dropLast().allSatisfy { $0.isComplete })
+    #expect(segments.last?.isComplete == false)
 }
 
 @Test func 빈_텍스트는_빈_배열이다() {

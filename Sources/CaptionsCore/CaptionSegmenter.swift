@@ -68,9 +68,12 @@ public enum CaptionSegmenter {
                 i = start
                 continue
             }
-            if i - start + 1 > cap, let breakAt = lastWordBoundary(chars, from: start, upTo: i) {
+            if i - start + 1 > cap {
+                // 공백이 없으면(일·중은 원래 안 쓴다) 글자 단위로 끊는다. `Character`는 자소
+                // 묶음이라 음절이 쪼개지지 않는다.
+                let breakAt = lastWordBoundary(chars, from: start, upTo: i) ?? i
                 segments.append(Segment(text: String(chars[start..<breakAt]), isComplete: true))
-                start = skipWhitespace(chars, from: breakAt + 1)
+                start = skipWhitespace(chars, from: breakAt)
                 i = start
                 continue
             }
@@ -160,8 +163,7 @@ public enum CaptionSegmenter {
     }
 
     /// `upTo`(한도를 막 넘긴 글자) 이전 구간에서 마지막 공백 위치를 찾는다. 못 찾으면
-    /// nil — 공백 없는 한 덩어리는 중간을 억지로 끊지 않고 계속 키운다(스펙 §2:
-    /// "단어 경계가 없으면" 자르지 않는다).
+    /// nil — 호출자가 글자 단위로 끊는다.
     private static func lastWordBoundary(_ chars: [Character], from start: Int, upTo: Int) -> Int? {
         var j = upTo
         while j > start {
