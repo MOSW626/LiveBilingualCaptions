@@ -12,6 +12,7 @@ import numpy as np
 
 from lbc.streaming import Streamer, pump
 from lbc.transcribe import WhisperBackend, load_whisper
+from lbc.translate import M2MTranslator
 
 
 def load(path):
@@ -56,8 +57,17 @@ def main():
     ap.add_argument("files", nargs="+")
     a = ap.parse_args()
     backend = WhisperBackend(load_whisper(a.model), [])
+    translator = M2MTranslator()
+    pair = tuple(a.pair.split(","))
+
+    def on_final(ev, t0):
+        tgt = pair[1] if ev.language == pair[0] else pair[0]
+        start = time.monotonic()
+        print(f"  -> [{tgt}] {translator.translate(ev.text, ev.language, tgt)} "
+              f"(translation {(time.monotonic() - start) * 1000:.0f} ms)")
+
     for path in a.files:
-        run(path, backend, tuple(a.pair.split(",")))
+        run(path, backend, pair, on_final)
 
 
 if __name__ == "__main__":
