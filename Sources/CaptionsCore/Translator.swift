@@ -181,7 +181,9 @@ public final class Translator {
         let task = Task { [weak self] in
             guard let self else { return }
             if !transcript.isFinal {
-                do { try await Task.sleep(for: .milliseconds(220)) }
+                // partial은 ~1초마다 단어 몇 개가 수 ms 간격 묶음으로 온다(2026-12-19 실측:
+                // 묶음 안 간격 p75 6ms, 묶음 사이 ~950ms). 묶음만 흡수하면 되니 짧게 둔다.
+                do { try await Task.sleep(for: .milliseconds(60)) }
                 catch { return }
             }
             guard self.isCurrent(ticket, for: captionID) else { return }

@@ -225,7 +225,7 @@ private struct Emission: Equatable {
 
     let line = UUID()
     let taskA = translator.submit(.partial("A문장"), from: .korean, captionID: line)
-    let callA = await gate.nextCallStarted() // 220ms 디바운스가 끝나고 translate 안에서 대기 중
+    let callA = await gate.nextCallStarted() // 디바운스가 끝나고 translate 안에서 대기 중
 
     let taskB = translator.submit(.final("A문장입니다"), from: .korean, captionID: line)
     let callB = await gate.nextCallStarted()

@@ -619,7 +619,16 @@ actor DualArbitrator {
     private struct Pending {
         let side: Side
         let chunk: TranscriptionChunk
+        /// grace를 다시 건 횟수. 상대가 같은 구간을 계속 전사하는 동안만 늘어난다.
+        var extensions = 0
     }
+
+    /// 상대가 같은 구간을 아직 전사 중일 때 grace를 몇 번까지 다시 거는가.
+    /// 실측(2026-12-19 ja·ko): 짝 final이 1.5초 늦게 왔다 — 0.4초 × 15 = 6초면 넉넉하다.
+    static let maxGraceExtensions = 15
+    /// 승자가 없을 때 partial 주인을 바꾸는 기준(초). 상대가 이만큼 더 앞선 구간까지
+    /// 전사했으면 지금 주인은 멎은(틀린 언어라 드문드문 내는) 쪽이다.
+    static let ownerSwitchLead = 1.0
 
     private let tolerance: Double
     private let clock: any DualArbitratorClock
@@ -642,6 +651,13 @@ actor DualArbitrator {
     private var graceTask: Task<Void, Never>?
     private var ended: Set<Side> = []
     private var lastError: (any Error)?
+    /// 승자가 없는 동안 partial을 보여주는 한쪽. 두 언어 partial이 같은 발화 줄을 번갈아
+    /// 덮어쓰면 문장 수가 달라 줄 순서가 뒤엉킨다(실측) — 그래서 한 번에 한쪽만 보인다.
+    private var partialOwner: Side?
+    /// 쪽마다 partial이 덮은 구간의 끝(초).
+    private var partialEnd: [Side: Double] = [:]
+    /// 쪽마다 아직 final로 닫히지 않은 발화의 시작(초). final이 오면 지운다.
+    private var openStart: [Side: Double] = [:]
 
     init(initialWinner: CaptionLanguage, tolerance: Double = 0.2,
          clock: any DualArbitratorClock = RealTimeGraceClock(),
@@ -657,14 +673,28 @@ actor DualArbitrator {
             + "신뢰도=\(chunk.confidence.map { String(format: "%.3f", $0) } ?? "-") 구간=\(chunk.start)~\(chunk.end)")
 
         guard chunk.isFinal else {
-            if !hasWinner || chunk.language == winner { continuation.yield(chunk) }
+            partialEnd[side] = max(partialEnd[side] ?? 0, chunk.end)
+            openStart[side] = chunk.start
+            if hasWinner {
+                if chunk.language == winner { continuation.yield(chunk) }
+                return
+            }
+            let other = opposite(of: side)
+            if partialOwner == nil
+                || (partialOwner == other && (partialEnd[side] ?? 0) > (partialEnd[other] ?? 0) + Self.ownerSwitchLead) {
+                partialOwner = side
+            }
+            if partialOwner == side { continuation.yield(chunk) }
             return
         }
 
+        openStart[side] = nil
         if let pending = awaiting {
             // 이 pending은 여기서 어떻게든 끝난다 — grace 타이머를 취소해 정리한다.
             clearAwaiting()
-            if pending.side != side, abs(pending.chunk.start - chunk.start) <= tolerance {
+            // 짝 = 상대 쪽이 낸, 같은 오디오를 덮는 final. 시작 시각만 보면 안 된다 — final은
+            // 무음을 걷어낸 실제 발화 시작으로 와서 몇 초씩 어긋날 수 있다(2026-10-27 실측 3초).
+            if pending.side != side, overlaps(pending.chunk, chunk) {
                 adopt(decide(pending.chunk, chunk))
                 return
             }
@@ -700,9 +730,13 @@ actor DualArbitrator {
     /// 곧바로 채택하는 백그라운드 타이머를 하나 띄운다. `ingest` 자신은 여기서 멈추지
     /// 않는다 — 타이머를 기다리느라 같은 쪽의 다음 조각 처리를 막지 않는다.
     private func beginWaiting(side: Side, chunk: TranscriptionChunk) {
+        arm(Pending(side: side, chunk: chunk))
+    }
+
+    private func arm(_ pending: Pending) {
         awaitingToken += 1
         let token = awaitingToken
-        awaiting = Pending(side: side, chunk: chunk)
+        awaiting = pending
         let clock = clock
         graceTask = Task { [weak self] in
             await clock.waitGrace()
@@ -712,10 +746,23 @@ actor DualArbitrator {
 
     private func graceExpired(token: Int) {
         // 토큰이 안 맞으면 이미 다른 경로로 처리된 뒤다 — 아무 일도 하지 않는다.
-        guard token == awaitingToken, let pending = awaiting else { return }
+        guard token == awaitingToken, var pending = awaiting else { return }
+        // 상대가 같은 구간의 발화를 아직 final로 닫지 않았다 — 짝 final이 오는 중이다. 먼저 온
+        // 쪽이 이기게 두면 느린 쪽이 정답이어도 버려진다(실측: 오인식 0.56이 정답 0.92를 이겼다).
+        // 새 partial이 왔는지로 보면 안 된다 — partial은 ~1초 묶음이라 0.4초 grace 사이엔 대개 없다.
+        if pending.extensions < Self.maxGraceExtensions,
+           let start = openStart[opposite(of: pending.side)], start < pending.chunk.end {
+            pending.extensions += 1
+            arm(pending)
+            return
+        }
         awaiting = nil
         graceTask = nil
         adoptIfFresh(pending.chunk)
+    }
+
+    private func overlaps(_ a: TranscriptionChunk, _ b: TranscriptionChunk) -> Bool {
+        (a.start < b.end && b.start < a.end) || abs(a.start - b.start) <= tolerance
     }
 
     /// `awaiting`을 다른 경로(정상 짝맺기·다음 final·sideEnded)로 이미 처리할 때 부른다.

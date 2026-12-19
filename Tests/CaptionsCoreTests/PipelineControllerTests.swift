@@ -1300,26 +1300,23 @@ let autoConfig = PipelineConfiguration(source: .microphone, language: .korean, s
     }
 }
 
-// 코드 리뷰 F1: 승자가 아직 없을 때(첫 발화가 아직 안 끝났을 때) partial을 한쪽만
-// 보여주면, 그 한쪽이 콜드 스타트로 느리거나 조용한 경우 화면이 통째로 비어 보일 수
-// 있다. 승자가 없는 동안은 양쪽 partial을 다 흘려보내고, 승자가 한 번 정해진 뒤에야
-// 그 언어만 보여준다.
-@Test @MainActor func 승자가_아직_없으면_양쪽_partial이_다_화면에_뜬다() async {
+// 코드 리뷰 F1(화면이 비면 안 된다) + 2026-12-19 실측(두 언어 partial이 같은 줄을 번갈아
+// 덮어써 줄 순서가 뒤엉켰다): 승자가 없는 동안엔 **먼저 말을 낸 쪽**의 partial만 보인다.
+// 화면은 비지 않고(먼저 낸 쪽이 곧바로 보인다), 두 언어가 한 줄을 다투지도 않는다.
+@Test @MainActor func 승자가_아직_없으면_먼저_낸_쪽의_partial만_화면에_뜬다() async {
     let harness = Harness()
     harness.controller.requestStart(configuration: autoConfig)
     await harness.waitUntilListening()
     let ko = harness.engine.sessions.wrapped[0]
     let en = harness.engine.sessions.wrapped[1]
 
-    // 아직 아무 발화도 확정되지 않았다 — 화면이 비지 않도록 둘 다 보여야 한다.
-    // 두 언어는 서로 다른 세션 스트림에서 독립된 태스크로 중재자에 들어온다 —
-    // 도착 "순서"는 둘 다 왔는지와 달리 보장되지 않는다(가끔 en이 ko보다 먼저
-    // 중재자에 닿는다). 그래서 개수로 기다리고, 집합으로 비교한다.
     ko.emit("듣는 중", isFinal: false, start: 0, end: 0.5)
-    en.emit("listening", isFinal: false, start: 0, end: 0.5)
+    await harness.waitForEvent { _ in harness.transcripts.count >= 1 }
+    en.emit("listening", isFinal: false, start: 0, end: 0.6)
+    ko.emit("듣는 중입니다", isFinal: false, start: 0, end: 0.7)
     await harness.waitForEvent { _ in harness.transcripts.count >= 2 }
 
-    #expect(Set(harness.transcripts.map(\.text)) == ["듣는 중", "listening"])
+    #expect(harness.transcripts.map(\.text) == ["듣는 중", "듣는 중입니다"])
 }
 
 @Test @MainActor func 승자가_정해진_뒤에는_진_쪽의_다음_partial이_버려진다() async {
