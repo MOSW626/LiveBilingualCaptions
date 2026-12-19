@@ -85,6 +85,7 @@ desktop/
 
 ### 번역 (`translate.py`)
 
+- (아래 "구현 전 실측으로 바꾼 것"에 따라 M2M100으로 대체됨. 다음 두 줄은 원안.)
 - Argos Translate 패키지 색인의 모델(CTranslate2 + SentencePiece, OPUS 기반)을 쓴다.
 - **`argostranslate` 패키지 자체는 설치하지 않는다** — `stanza`(PyTorch)를 끌어와 수 GB가 된다(반목표).
   대신 색인 JSON에서 모델 zip을 받아 `ctranslate2.Translator` + `sentencepiece`로 직접 돌린다(수십 줄).
@@ -145,6 +146,16 @@ desktop/
   환각·표류를 일으키는 알려진 문제가 있어서다. 용어집은 인식에만 쓰고 번역엔 쓰지 않는다(macOS와 같음).
 - **설치·CI**: PyPI에 올리지 않는다. `pip install "git+https://github.com/MOSW626/LiveBilingualCaptions#subdirectory=desktop"`.
   GitHub Actions로 `windows-latest`·`ubuntu-latest`에서 설치·import·`pytest`를 돌린다(실기기 대신 최소 확인).
+
+## 구현 전 실측으로 바꾼 것 (2026-12-19)
+
+- **번역 모델: Argos → M2M100 418M**(`jncraton/m2m100_418M-ct2-int8`, MIT, 467MB). Argos ko→en이 쉬운 문장
+  "내일 오후 세 시에 다시 만나요."를 "Follow us"로 내는 환각을 보였다. M2M100은 같은 문장을 "We will meet again
+  tomorrow at 3 p.m."으로 냈고, 100개 언어 사이를 **직접** 번역해 영어 경유가 필요 없다(코드가 줄어든다).
+  NLLB-200은 품질은 비슷하나 CC-BY-NC(비상업)라 MIT 저장소의 기본값으로 부적합.
+- **기본 인식 모델: `small` → `base`**. 첫 다운로드 합계를 1GB 아래로(base 145MB + M2M 467MB). `small`은 설정에서.
+  (측정 당시 이 맥 부하 평균이 40을 넘어 속도 수치는 신뢰할 수 없었다 — 구현 뒤 프로브로 다시 잰다.)
+- **언어 25개**: macOS판 26개 중 zh-TW 제외(Whisper·M2M 모두 중국어 하나만 안다). 노르웨이어 코드는 `no`.
 
 ## 남긴 결정 (빌더 재량)
 
