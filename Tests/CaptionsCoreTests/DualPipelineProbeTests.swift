@@ -108,8 +108,10 @@ private final class FileAudioSource: AudioSource {
         }
         controller.onState = { state in if state == .stopped { stopped = true } }
 
+        // LBC_DUAL_PROBE_FIXED=1 이면 고정 모드(받아쓰기 엔진, 세션 하나)로 pair[0]만 듣는다.
+        let fixed = ProcessInfo.processInfo.environment["LBC_DUAL_PROBE_FIXED"] == "1"
         let config = PipelineConfiguration(source: .microphone, language: pair[0], sensitivity: .medium,
-                                           secondaryLanguage: pair[1])
+                                           secondaryLanguage: fixed ? nil : pair[1])
         controller.requestStart(configuration: config)
 
         // 모델 로딩 + 파일 재생 + 확정까지 넉넉히 기다리되 영원히 걸지 않는다. 프로세스의
