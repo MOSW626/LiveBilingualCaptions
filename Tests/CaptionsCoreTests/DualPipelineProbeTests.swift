@@ -86,7 +86,10 @@ private final class FileAudioSource: AudioSource {
     // 언어쌍(예: "ja-JP,en-US"). 기본은 한·영.
     let pair = LanguageTable.pair((ProcessInfo.processInfo.environment["LBC_DUAL_PROBE_PAIR"] ?? "ko-KR,en-US")
         .split(separator: ",").map(String.init)).languages
-    let cases = order.split(separator: ",").compactMap { key in all.first { $0.file.hasPrefix(key) } }
+    // 목록에 없는 키(예: "ru")는 그 언어 파일을 pair[0]으로 듣는다고 보고 언어만 검사한다.
+    let cases = order.split(separator: ",").map { key in
+        all.first { $0.file.hasPrefix(key) } ?? ("\(key).aiff", pair[0], nil)
+    }
 
     for testCase in cases {
         let url = URL(fileURLWithPath: "\(dir)/\(testCase.file)")

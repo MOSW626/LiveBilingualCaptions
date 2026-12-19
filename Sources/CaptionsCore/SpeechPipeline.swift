@@ -572,7 +572,10 @@ public protocol SpeechEngine: Sendable {
     func reservedLocales() async -> [Locale]
     func reserve(locale: Locale) async throws -> Bool
     func release(locale: Locale) async
-    func makeSession(locale: Locale, sensitivity: DetectorSensitivity) throws -> any SpeechSession
+    /// 앱 하나가 동시에 잡을 수 있는 언어 수(실측 5). 넘기면 설치 요청이 실패하거나 멈춘다.
+    var maximumReservedLocales: Int { get }
+    /// `dictation`: 받아쓰기 전용 언어(`CaptionLanguage.usesDictation`)면 true.
+    func makeSession(locale: Locale, sensitivity: DetectorSensitivity, dictation: Bool) throws -> any SpeechSession
 }
 
 // MARK: - 자동 모드: 신뢰도 기반 언어 중재
@@ -910,6 +913,9 @@ public final class SpeechPipeline {
         // 잃으면 안 되는 문장이다. 이 Run 객체의 `id`/`language` 필드는 교체가
         // **확정 성공한 뒤에만** 갱신한다 — 실패하면 세션은 아무것도 찍지 않았으므로
         // 옛 조각은 여전히 옛 run.id를 달고 나가고, 재시작한 새 Run과 값이 겹치지 않는다.
+        // 예약 목록은 엔진 표기("ko_KR")로 온다 — 지금 언어도 같은 표기로 바꿔 비교해야 안 푼다.
+        let currentLocale = await engine.supportedLocale(equivalentTo: run.language.locale) ?? run.language.locale
+        await makeRoom(for: [locale, currentLocale])
         guard let swapped = try? await session.setLanguage(locale, runID: generation, language: language),
               swapped else { return false }
         guard current === run else { return false }
@@ -943,14 +949,19 @@ public final class SpeechPipeline {
         }
         try checkAlive(run)
 
-        let session = try engine.makeSession(locale: locale, sensitivity: run.configuration.sensitivity)
+        await makeRoom(for: [locale])
+        let session = try engine.makeSession(locale: locale, sensitivity: run.configuration.sensitivity,
+                                             dictation: run.language.usesDictation)
         run.session = session
+        LatencyTiming.log("시작: \(locale.identifier) 받아쓰기=\(run.language.usesDictation)")
 
         try await installAssets(session, run: run)
         try checkAlive(run)
+        LatencyTiming.log("모델 설치 확인 끝")
 
         await reserveIfNeeded(locale, run: run)
         try checkAlive(run)
+        LatencyTiming.log("언어 예약 끝")
 
         // sink는 캡처가 시작되는 순간부터 불린다. 아직 큐가 없으므로 gate가 흘려보낸다.
         let gate = AudioSinkGate()
@@ -959,6 +970,7 @@ public final class SpeechPipeline {
         run.source = source
         let captureFormat = try await source.start { buffer in gate.ingest(buffer) }
         try checkAlive(run)
+        LatencyTiming.log("캡처 시작: \(captureFormat)")
 
         // 캡처 포맷을 넘기면 협상 결과가 입력에 가까워져 변환 폭이 줄어든다.
         // 이 머신에서는 결과가 같지만 다른 locale·머신에서는 달라질 수 있고 비용이 없다.
@@ -1002,8 +1014,11 @@ public final class SpeechPipeline {
         }
         try checkAlive(run)
 
-        let sessionA = try engine.makeSession(locale: primaryLocale, sensitivity: run.configuration.sensitivity)
-        let sessionB = try engine.makeSession(locale: secondaryLocale, sensitivity: run.configuration.sensitivity)
+        await makeRoom(for: [primaryLocale, secondaryLocale])
+        let sessionA = try engine.makeSession(locale: primaryLocale, sensitivity: run.configuration.sensitivity,
+                                              dictation: primaryLanguage.usesDictation)
+        let sessionB = try engine.makeSession(locale: secondaryLocale, sensitivity: run.configuration.sensitivity,
+                                              dictation: secondaryLanguage.usesDictation)
         run.session = sessionA
         run.secondarySession = sessionB
 
@@ -1108,6 +1123,22 @@ public final class SpeechPipeline {
 
     /// 예약은 최적화지 필수 조건이 아니다(캡은 5). 실패해도 시작을 멈추지 않고,
     /// 이 실행이 **직접 예약한 것만** 기억해 뒀다가 정지할 때 되돌린다.
+    /// 앱마다 잡을 수 있는 언어가 `maximumReservedLocales`(5)개뿐이다 — 2026-12-19 실측
+    /// "Too many allocated locales, 5 maximum". 언어가 26개라 금방 찬다. 새로 필요한 언어가
+    /// 들어갈 자리만큼, 지금 실행에 필요 없는 예약을 먼저 잡힌 것부터 푼다.
+    /// ponytail: "먼저 잡힌 것"은 목록 순서를 믿는다 — 최근 사용 순이 필요하면 직접 기록할 것.
+    private func makeRoom(for needed: [Locale]) async {
+        let reserved = await engine.reservedLocales()
+        let isNeeded = { (l: Locale) in needed.contains { $0.identifier == l.identifier } }
+        let missing = needed.filter { n in !reserved.contains { $0.identifier == n.identifier } }
+        var excess = reserved.count + missing.count - engine.maximumReservedLocales
+        for locale in reserved where excess > 0 && !isNeeded(locale) {
+            await engine.release(locale: locale)
+            LatencyTiming.log("언어 예약 해제(자리 만들기): \(locale.identifier)")
+            excess -= 1
+        }
+    }
+
     private func reserveIfNeeded(_ locale: Locale, run: Run) async {
         let reserved = await engine.reservedLocales()
         guard !reserved.contains(where: { $0.identifier == locale.identifier }) else { return }
@@ -1256,11 +1287,17 @@ extension DetectorSensitivity {
     }
 }
 
+extension SpeechEngine {
+    public var maximumReservedLocales: Int { AssetInventory.maximumReservedLocales }
+}
+
 public struct SystemSpeechEngine: SpeechEngine {
     public init() {}
 
     public func supportedLocale(equivalentTo locale: Locale) async -> Locale? {
-        await SpeechTranscriber.supportedLocale(equivalentTo: locale)
+        // 받아쓰기 전용 언어(`CaptionLanguage.usesDictation`)는 SpeechTranscriber가 모른다.
+        if let locale = await SpeechTranscriber.supportedLocale(equivalentTo: locale) { return locale }
+        return await DictationTranscriber.supportedLocale(equivalentTo: locale)
     }
 
     public func reservedLocales() async -> [Locale] {
@@ -1275,8 +1312,8 @@ public struct SystemSpeechEngine: SpeechEngine {
         _ = await AssetInventory.release(reservedLocale: locale)
     }
 
-    public func makeSession(locale: Locale, sensitivity: DetectorSensitivity) throws -> any SpeechSession {
-        SystemSpeechSession(locale: locale, sensitivity: sensitivity)
+    public func makeSession(locale: Locale, sensitivity: DetectorSensitivity, dictation: Bool) throws -> any SpeechSession {
+        SystemSpeechSession(locale: locale, sensitivity: sensitivity, dictation: dictation)
     }
 }
 
@@ -1299,7 +1336,7 @@ private struct AnalyzerInputs: AsyncSequence, Sendable {
 actor SystemSpeechSession: SpeechSession {
     private var locale: Locale
     private let detector: SpeechDetector
-    private var transcriber: SpeechTranscriber
+    private var transcriber: Transcriber
     private var analyzer: SpeechAnalyzer?
     private var analysisFormat: AVAudioFormat?
     private var analysisTask: Task<Void, Never>?
@@ -1313,17 +1350,41 @@ actor SystemSpeechSession: SpeechSession {
     /// runID는 같은 pump가 살아있는 동안에도 바뀔 수 있어야 하기 때문이다.
     private var currentRunID: Int = 0
 
-    init(locale: Locale, sensitivity: DetectorSensitivity) {
+    init(locale: Locale, sensitivity: DetectorSensitivity, dictation: Bool) {
         self.locale = locale
         // VAD는 SpeechDetector가 한다. 손으로 만든 RMS 감지는 없앴다.
         self.detector = SpeechDetector(
             detectionOptions: .init(sensitivityLevel: sensitivity.detectorLevel),
             reportResults: false)
-        self.transcriber = Self.makeTranscriber(locale)
+        self.transcriber = Self.makeTranscriber(locale, dictation: dictation)
     }
 
-    private static func makeTranscriber(_ locale: Locale) -> SpeechTranscriber {
-        SpeechTranscriber(
+    /// 두 전사기는 결과 타입이 달라 프로토콜 하나로 묶이지 않는다 — 열거형으로 든다.
+    /// 받아쓰기는 `SpeechTranscriber`가 모르는 언어에만 쓴다(정확도·자동 모드 손해, CLAUDE.md).
+    enum Transcriber {
+        case speech(SpeechTranscriber)
+        case dictation(DictationTranscriber)
+
+        var module: any SpeechModule {
+            switch self {
+            case .speech(let t): t
+            case .dictation(let t): t
+            }
+        }
+    }
+
+    private static func makeTranscriber(_ locale: Locale, dictation: Bool) -> Transcriber {
+        if dictation {
+            return .dictation(DictationTranscriber(
+                locale: locale,
+                contentHints: [],
+                // 없으면 문장부호가 안 붙어 문장 단위 분할·번역이 무너진다.
+                transcriptionOptions: [.punctuation],
+                // 없으면 final이 입력이 끝날 때에야 왔다(실측). 보정·용어 힌트·기록이 final에 걸려 있다.
+                reportingOptions: [.volatileResults, .frequentFinalization],
+                attributeOptions: [.transcriptionConfidence]))
+        }
+        return .speech(SpeechTranscriber(
             locale: locale,
             transcriptionOptions: [],
             // .fastResults: 지연을 줄이는 저지연 보고 모드. .volatileResults와 함께 켜야
@@ -1334,10 +1395,10 @@ actor SystemSpeechSession: SpeechSession {
             // 자동 모드의 신뢰도 비교(스펙 §2)에 쓴다. 고정 모드에서는 계산만 되고
             // 아무도 읽지 않는다 — 세션 생성 경로를 자동/고정으로 가르지 않으려고
             // 항상 켠다.
-            attributeOptions: [.transcriptionConfidence])
+            attributeOptions: [.transcriptionConfidence]))
     }
 
-    private var modules: [any SpeechModule] { [detector, transcriber] }
+    private var modules: [any SpeechModule] { [detector, transcriber.module] }
 
     func installAssets(progress report: @escaping @Sendable (Double) -> Void) async throws {
         // nil은 "설치할 것이 없음"이다. 오류가 아니다.
@@ -1380,8 +1441,8 @@ actor SystemSpeechSession: SpeechSession {
 
     func setLanguage(_ newLocale: Locale, runID: Int, language: CaptionLanguage) async throws -> Bool {
         guard let analyzer, let analysisFormat else { return false }
-        let candidate = Self.makeTranscriber(newLocale)
-        let newModules: [any SpeechModule] = [detector, candidate]
+        let candidate = Self.makeTranscriber(newLocale, dictation: language.usesDictation)
+        let newModules: [any SpeechModule] = [detector, candidate.module]
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(
                 compatibleWith: newModules, considering: analysisFormat),
               format.sampleRate == analysisFormat.sampleRate,
@@ -1446,22 +1507,31 @@ actor SystemSpeechSession: SpeechSession {
     /// yield마다 `currentRunID`를 살아있는 그대로 읽는다 — `setLanguage`가 finalize
     /// 직전에 미리 올려두면, 같은 pump가 실어 나르는 구제된 final도 새 runID를 단다.
     private func startPump(language: CaptionLanguage) {
-        let results = transcriber.results
+        switch transcriber {
+        case .speech(let t): startPump(t.results.map { ($0.text, $0.isFinal, $0.range) }, language: language)
+        case .dictation(let t): startPump(t.results.map { ($0.text, $0.isFinal, $0.range) }, language: language)
+        }
+    }
+
+    private func startPump<Results: AsyncSequence & Sendable>(_ results: Results, language: CaptionLanguage)
+    where Results.Element == (AttributedString, Bool, CMTimeRange) {
         let sink = continuation
         pumpTask = Task { [weak self] in
             do {
                 for try await result in results {
-                    let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !text.isEmpty else { continue }
+                    let text = String(result.0.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                    // 받아쓰기의 `.frequentFinalization`은 문장 final 뒤에 "." 하나짜리 final을
+                    // 따로 낸다(실측). 그대로 두면 마침표만 있는 자막 줄이 생긴다.
+                    guard text.contains(where: { $0.isLetter || $0.isNumber }) else { continue }
                     guard let runID = await self?.currentRunID else { return }
                     sink?.yield(TranscriptionChunk(
                         text: text,
-                        isFinal: result.isFinal,
-                        start: result.range.start.seconds,
-                        end: result.range.end.seconds,
+                        isFinal: result.1,
+                        start: result.2.start.seconds,
+                        end: result.2.end.seconds,
                         runID: runID,
                         language: language,
-                        confidence: result.isFinal ? Self.meanConfidence(result.text) : nil))
+                        confidence: result.1 ? Self.meanConfidence(result.0) : nil))
                 }
             } catch {
                 guard !Task.isCancelled else { return }

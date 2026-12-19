@@ -44,7 +44,7 @@ struct SettingsView: View {
                     ForEach(CaptionLanguage.catalog) { Text($0.displayName).tag($0.id) }
                 }
                 Picker("인식 언어", selection: languageSelection) {
-                    Text("자동").tag("auto")
+                    if table.supportsAutoMode { Text("자동").tag("auto") }
                     ForEach(table.languages) { language in
                         Text(language.displayName).tag(language.id)
                             .disabled(availability.disabledLanguageIDs.contains(language.id))
@@ -53,9 +53,14 @@ struct SettingsView: View {
                 // 자동 모드는 문장을 보고 언어를 추측하지 않는다 — 한국어·영어 인식을
                 // 동시에 돌려 신뢰도가 높은 쪽을 그때그때 채택한다. 정확하지만 연산은
                 // 배로 든다.
+                if !table.supportsAutoMode {
+                    Text("이 언어쌍은 자동 판별이 없습니다. 자막 창의 언어 버튼으로 두 언어를 전환하세요(받아쓰기 엔진으로 인식해 기본 언어들보다 정확도가 낮을 수 있습니다).")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
                 Text("자동 모드는 \(table.languages[0].displayName)·\(table.languages[1].displayName) 인식을 동시에 돌려 신뢰도가 높은 쪽을 채택하고, 상대 언어로 번역합니다. 연산을 두 배로 씁니다. 처음 고른 언어는 음성 모델을 내려받느라 시작이 늦을 수 있습니다.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                }
                 if table.languages.count >= 3 {
                     Picker("기본 번역 대상", selection: $settings.preferredTargetID) {
                         Text("첫 번째 다른 언어").tag(nil as String?)

@@ -82,3 +82,14 @@ private final class Recorder: ReconfigureRequesting {
     #expect(extractor.terms(for: .english) == ["Claude", "안연수", "Anthropic"])
     #expect(extractor.terms(for: .korean) == ["Claude", "안연수"])
 }
+
+@Test func 언어는_20개가_넘는다() {
+    #expect(CaptionLanguage.catalog.count >= 20)
+}
+
+@Test func 받아쓰기_언어가_낀_쌍은_자동_모드가_없다() {
+    #expect(LanguageTable.pair(["ko-KR", "en-US"]).supportsAutoMode)
+    #expect(LanguageTable.pair(["ja-JP", "zh-TW"]).supportsAutoMode)
+    #expect(!LanguageTable.pair(["ko-KR", "ru-RU"]).supportsAutoMode)
+    #expect(!LanguageTable.pair(["vi-VN", "th-TH"]).supportsAutoMode)
+}

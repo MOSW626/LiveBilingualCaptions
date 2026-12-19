@@ -229,6 +229,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if case .fixed(let id) = new.languageMode, new.languageTable.language(id: id) == nil {
             new.languageMode = .auto
         }
+        // 받아쓰기 언어가 낀 쌍은 자동 모드가 없다 — 첫 언어로 고정한다.
+        if new.languageMode == .auto, !new.languageTable.supportsAutoMode {
+            new.languageMode = .fixed(new.languageTable.languages[0].id)
+        }
         guard old != new else { return false }
 
         // hot swap 판정에 쓸 "전"의 값. 아래에서 currentLanguage·controller 상태가
@@ -605,7 +609,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .fixed(let id) where id == first:
             new.languageMode = .fixed(second)
         case .fixed:
-            new.languageMode = .auto
+            // 자동 모드가 없는 쌍(받아쓰기 언어)은 두 언어만 오간다.
+            new.languageMode = table.supportsAutoMode ? .auto : .fixed(first)
         }
         apply(new)
     }

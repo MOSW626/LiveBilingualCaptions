@@ -41,6 +41,11 @@ macOS 26 전용 실시간 양국어 자막 오버레이. 앱 바이너리 배포
   `DictationTranscriber`가 단독 측정에선 3배 촘촘했지만(갱신 0.3초) 실제 파이프라인에선 문장 앞부분을
   잃고 영어 문장부호가 빠지고 오인식이 늘었다. 자동 모드에선 틀린 쪽이 짧은 final을 연달아 내 중재가
   깨졌다(2026-12-19 실측, `LBC_DUAL_PROBE_FIXED=1` 프로브로 재현 가능). 다시 시도하려면 이 셋을 먼저 풀 것.
+  그래서 받아쓰기는 `SpeechTranscriber`가 모르는 15개 언어(`CaptionLanguage.usesDictation`)에만 쓰고,
+  그 언어가 낀 쌍은 자동 모드를 막는다.
+- **앱마다 잡을 수 있는 언어는 5개다**("Too many allocated locales, 5 maximum"). 넘기면 설치 요청이
+  실패하거나 응답 없이 멈춘다(테스트 프로세스에서 0% CPU 멈춤으로 보였다). `SpeechPipeline.makeRoom`이
+  새 언어 전에 안 쓰는 예약을 푼다. 실음성 프로브가 이상하게 멈추면 이것부터 의심할 것.
 - 세션 중 확정된 전사에서 반복·고유명사 용어를 뽑아(`ContextHintExtractor`) `SpeechAnalyzer.setContext`로
   먹인다 — 기기 안에서 무료이고 켜고 끄는 설정 없이 항상 켜져 있다(인식이 대화가 길어질수록 좋아진다).
 

@@ -228,7 +228,7 @@ final class FakeSpeechEngine: SpeechEngine, @unchecked Sendable {
         log.mutate { $0.append("release:\(locale.identifier)") }
     }
 
-    func makeSession(locale: Locale, sensitivity: DetectorSensitivity) throws -> any SpeechSession {
+    func makeSession(locale: Locale, sensitivity: DetectorSensitivity, dictation: Bool) throws -> any SpeechSession {
         let session = FakeSpeechSession(locale: locale, sensitivity: sensitivity, plan: behavior.wrapped.plan)
         sessions.mutate { $0.append(session) }
         Task { @MainActor in sessionCreated.fire() }
@@ -1444,4 +1444,32 @@ let autoConfig = PipelineConfiguration(source: .microphone, language: .korean, s
         "Hello, everyone.", "Let us start today's meeting.", "The 1st item is the schedule.", "epilogue",
     ])
     #expect(finals.allSatisfy { $0.sourceLanguage == .english })
+}
+
+// 2026-12-19 실측: 앱마다 잡을 수 있는 언어가 5개뿐이다("Too many allocated locales,
+// 5 maximum"). 언어를 26개로 늘리자 6번째 언어부터 설치 요청이 실패하거나 응답 없이
+// 멈췄다. 새 언어를 잡기 전에 지금 안 쓰는 예약을 풀어 자리를 만든다.
+@Test @MainActor func 예약이_가득_찼으면_안_쓰는_언어를_풀고_시작한다() async {
+    var behavior = FakeSpeechEngine.Behavior()
+    behavior.alreadyReservedIDs = ["ja-JP", "ru-RU", "vi-VN", "th-TH", "nl-NL"]
+    let harness = Harness(engine: FakeSpeechEngine(behavior))
+
+    harness.controller.requestStart(configuration: koreanConfig)
+    await harness.waitUntilListening()
+
+    let log = harness.engine.log.wrapped
+    #expect(log.first == "release:ja-JP")                      // 가장 먼저 잡힌 것부터 하나만
+    #expect(log.filter { $0.hasPrefix("release:") }.count == 1)
+    #expect(log.contains("reserve:ko-KR"))
+}
+
+@Test @MainActor func 자리가_있으면_남의_예약을_풀지_않는다() async {
+    var behavior = FakeSpeechEngine.Behavior()
+    behavior.alreadyReservedIDs = ["ja-JP", "ru-RU", "vi-VN", "th-TH"]
+    let harness = Harness(engine: FakeSpeechEngine(behavior))
+
+    harness.controller.requestStart(configuration: koreanConfig)
+    await harness.waitUntilListening()
+
+    #expect(!harness.engine.log.wrapped.contains { $0.hasPrefix("release:") })
 }
