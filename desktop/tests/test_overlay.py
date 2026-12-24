@@ -25,3 +25,17 @@ def test_render_escapes_and_shows_translation():
     o = Overlay(Settings())
     o.show_rows([Row((0, 0), "<b>hi</b>", True, "안녕")])
     assert "&lt;b&gt;hi" in o.label.text() and "안녕" in o.label.text()
+
+
+def test_menu_builds_and_look_settings_apply():
+    from PySide6.QtWidgets import QMenu
+
+    o = Overlay(Settings())
+    menu = QMenu()
+    o._populate(menu)
+    titles = [a.text() for a in menu.actions()]
+    assert "종료" in titles and any("글자 크기" in t for t in titles)
+    o.show_rows([Row((0, 0), "hi", True, "안녕")])
+    assert "font-size:20px" in o.label.text()
+    o.apply(Settings(font_scale=1.7))
+    assert "font-size:34px" in o.label.text()

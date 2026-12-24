@@ -20,3 +20,13 @@ def test_settings_roundtrip_and_garbage(tmp_path):
     p.write_text('{"pair": ["ja","en"], "mode": "ko", "zzz": 1, "terms": "x"}')
     got = load(p)
     assert got.pair == ["ja", "en"] and got.mode == "auto" and got.terms == []
+
+
+def test_new_fields_validated(tmp_path):
+    p = tmp_path / "s.json"
+    p.write_text('{"model": "base", "font_scale": 1.5, "opacity": 999, "refine": "yes", "log": true, '
+                 '"translation": "best"}')
+    got = load(p)
+    assert got.model == "base" and got.font_scale == 1.5 and got.log is True
+    assert got.opacity == 200 and got.refine is False and got.translation == "fast"
+    assert Settings().model == "auto"

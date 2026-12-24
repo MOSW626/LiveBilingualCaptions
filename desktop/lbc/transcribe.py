@@ -1,4 +1,7 @@
 """faster-whisper behind the Streamer's transcribe/detect interface."""
+import time
+from typing import Callable
+
 import ctranslate2
 import numpy as np
 from faster_whisper import WhisperModel
@@ -31,3 +34,24 @@ class WhisperBackend:
     def detect(self, audio: np.ndarray) -> dict[str, float]:
         _, _, probs = self.model.detect_language(audio)
         return dict(probs)
+
+
+# `small` costs about 3.5x `base` per recognition pass (measured on an Apple M2, CPU int8:
+# 0.30 s vs 1.08 s for the encoder, 0.40 s vs 1.4 s for a whole pass). A pass must fit well inside
+# the 1 s step, so `small` is only chosen when base's encoder pass takes under this many seconds.
+SMALL_IF_BASE_UNDER = 0.15
+
+
+def pick_model(load: Callable[[str], WhisperModel]) -> str:
+    """"auto": the most accurate model this machine can run in real time."""
+    base = load("base")
+    silence = np.zeros(48000, np.float32)
+    base.detect_language(silence)  # warm-up
+    best = min(_timed(lambda: base.detect_language(silence)) for _ in range(3))
+    return "small" if best < SMALL_IF_BASE_UNDER else "base"
+
+
+def _timed(fn: Callable[[], object]) -> float:
+    start = time.perf_counter()
+    fn()
+    return time.perf_counter() - start

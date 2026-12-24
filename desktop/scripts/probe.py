@@ -58,6 +58,7 @@ def main():
     a = ap.parse_args()
     backend = WhisperBackend(load_whisper(a.model), [])
     translator = M2MTranslator()
+    translator.translate("warm up.", "en", "ko")
     pair = tuple(a.pair.split(","))
 
     def on_final(ev, t0):

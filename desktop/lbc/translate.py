@@ -5,16 +5,17 @@ import time
 from typing import Callable
 
 RowId = tuple[int, int]
-M2M_REPO = "jncraton/m2m100_418M-ct2-int8"
+M2M_REPOS = {"fast": "jncraton/m2m100_418M-ct2-int8",  # 467 MB
+             "quality": "jncraton/m2m100_1.2B-ct2-int8"}  # 1.2 GB, better wording, about 3x slower
 
 
 class M2MTranslator:
-    def __init__(self):
+    def __init__(self, kind: str = "fast"):
         import ctranslate2
         import sentencepiece
         from huggingface_hub import snapshot_download
 
-        path = snapshot_download(M2M_REPO)
+        path = snapshot_download(M2M_REPOS[kind])
         self.model = ctranslate2.Translator(path, device="cpu", compute_type="int8")
         self.sp = sentencepiece.SentencePieceProcessor(
             model_file=os.path.join(path, "sentencepiece.bpe.model"))
@@ -33,7 +34,7 @@ class TranslationWorker:
     quiet for `debounce` seconds. A newer submit for the same row voids any older result."""
 
     def __init__(self, translate: Callable[[str, str, str], str],
-                 on_result: Callable[[RowId, str], None], debounce: float = 0.3):
+                 on_result: Callable[[RowId, str, str], None], debounce: float = 0.3):
         self.translate, self.on_result, self.debounce = translate, on_result, debounce
         self.cond = threading.Condition()
         self.pending: dict[RowId, tuple[float, int, str, str, str]] = {}
@@ -79,4 +80,4 @@ class TranslationWorker:
                 if self.ticket.get(row_id) != ticket:
                     continue
                 self.done[row_id] = text
-            self.on_result(row_id, result)
+            self.on_result(row_id, text, result)

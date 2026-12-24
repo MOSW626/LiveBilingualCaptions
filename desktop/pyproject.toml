@@ -16,6 +16,7 @@ dependencies = [
   "soundcard>=0.4.3",
   "numpy",
   "PySide6-Essentials>=6.6",
+  "anthropic>=1.0",
 ]
 
 [project.optional-dependencies]

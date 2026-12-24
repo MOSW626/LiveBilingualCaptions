@@ -18,7 +18,7 @@ def upper(text, src, tgt):
 
 def test_final_immediate_partial_debounced():
     out = []
-    w = TranslationWorker(upper, lambda i, t: out.append((i, t)), debounce=0.3)
+    w = TranslationWorker(upper, lambda i, s, t: out.append((i, t)), debounce=0.3)
     w.submit((0, 0), "a", "en", "ko", False)
     w.submit((0, 0), "ab", "en", "ko", False)
     time.sleep(0.1)
@@ -39,7 +39,7 @@ def test_stale_result_dropped():
             time.sleep(0.5)
         return text.upper()
 
-    w = TranslationWorker(slow, lambda i, t: out.append((i, t)), debounce=0.0)
+    w = TranslationWorker(slow, lambda i, s, t: out.append((i, t)), debounce=0.0)
     w.submit((0, 0), "old", "en", "ko", True)
     time.sleep(0.1)
     w.submit((0, 0), "new", "en", "ko", True)
@@ -51,7 +51,7 @@ def test_stale_result_dropped():
 
 def test_same_text_not_retranslated():
     calls = []
-    w = TranslationWorker(lambda t, s, g: calls.append(t) or t, lambda i, t: None, debounce=0.0)
+    w = TranslationWorker(lambda t, s, g: calls.append(t) or t, lambda i, s, t: None, debounce=0.0)
     w.submit((0, 0), "x", "en", "ko", False)
     wait_until(lambda: calls == ["x"])
     w.submit((0, 0), "x", "en", "ko", True)
