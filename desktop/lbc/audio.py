@@ -10,7 +10,13 @@ SR = 16000
 
 
 def com_init() -> None:
-    """Windows: soundcard's WASAPI calls need COM on every thread that makes them."""
+    """Windows: soundcard's WASAPI calls need COM on every thread that makes them.
+
+    soundcard initializes COM itself, but only once, on whichever thread imports it first, and it
+    treats "already initialized" as an error. So: import it first, then initialize this thread
+    (a no-op that returns S_FALSE on the importing thread)."""
+    import soundcard  # noqa: F401
+
     if os.name == "nt":
         import ctypes
         ctypes.windll.ole32.CoInitializeEx(None, 0)
