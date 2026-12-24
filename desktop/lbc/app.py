@@ -182,6 +182,9 @@ class App:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(default_log_dir())))
 
     def quit(self):
+        self.gen += 1  # nothing still in flight may touch the UI
+        with self.lock:
+            self._stop()
         self.state.clear()  # the lines still on screen go to the log
         save(dataclasses.replace(self.settings, geometry=self.overlay.current_geometry()), self.path)
 

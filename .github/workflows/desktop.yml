@@ -1,9 +1,11 @@
 name: desktop
 on:
   push:
+    branches: [main]
     paths: ["desktop/**", ".github/workflows/desktop.yml"]
   pull_request:
     paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
 jobs:
   test:
     strategy:
@@ -13,13 +15,37 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
+      HF_HOME: ${{ github.workspace }}/.hf
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libpulse0
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libpulse0 pulseaudio
       - run: pip install "./desktop[dev]"
       - run: pytest desktop/tests -q
-      - run: python -c "import lbc.app, lbc.audio, lbc.transcribe, lbc.translate"
+      - uses: actions/cache@v4
+        with:
+          path: .hf
+          key: hf-whisper-base-m2m418-v1
+          enableCrossOsArchive: true
+      # No audio device, no window: recognition + translation on a speech file.
+      - name: Self-test (models run on this OS)
+        run: python -m lbc.app --selftest desktop/tests/data/jfk.wav
+      # The part a unit test cannot reach: play speech through a (virtual) speaker and
+      # require captions from system-sound capture.
+      - name: Virtual speaker (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=virt
+          pactl set-default-sink virt
+          pactl list short sinks
+          pactl list short sources
+      - name: Virtual speaker (Windows)
+        if: runner.os == 'Windows'
+        uses: LABSN/sound-ci-helpers@v1
+      - name: System-sound capture end to end
+        run: python desktop/scripts/e2e_system_audio.py
