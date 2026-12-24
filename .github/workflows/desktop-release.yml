@@ -41,8 +41,7 @@ jobs:
       - name: Frozen build recognizes and translates speech
         working-directory: desktop
         run: |
-          ./dist/live-captions/live-captions --selftest tests/data/jfk.wav
-          if [ "$RUNNER_OS" = "Windows" ]; then cat "$APPDATA/LiveBilingualCaptions/live-captions.log"; fi
+          timeout 900 ./dist/live-captions/live-captions --selftest tests/data/jfk.wav
       - name: Frozen build opens its window and does not multiply
         working-directory: desktop
         env:
@@ -57,6 +56,9 @@ jobs:
           echo "processes: $COUNT"
           test "$COUNT" -le 3   # the app plus at most its multiprocessing helpers
           if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM live-captions.exe; else kill $PID; fi
+      - name: Log file (when something failed)
+        if: failure()
+        run: cat "$APPDATA/LiveBilingualCaptions/live-captions.log" "$HOME/.config/LiveBilingualCaptions/live-captions.log" 2>/dev/null || true
       - name: Archive
         working-directory: desktop/dist
         run: |
