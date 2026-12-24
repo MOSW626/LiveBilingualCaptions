@@ -70,4 +70,11 @@ Keychain Access → 인증서 지원 → 인증서 생성 →
 - 테스트: `desktop/.venv/bin/pytest desktop/tests -q`. 실음성: `desktop/.venv/bin/python desktop/scripts/probe.py --pair ko,en x.wav`.
 - 실행(맥은 마이크만): `desktop/.venv/bin/live-captions`. 설정 `~/.config/LiveBilingualCaptions/settings.json`.
 - 번역은 M2M100(MIT). Argos는 ko→en 환각, NLLB는 비상업 라이선스라 뺐다. `argostranslate`·PyTorch 의존 금지(수 GB).
-- Windows·Linux 실기기는 확인 못 한다 — CI(`.github/workflows/desktop.yml`)가 설치·테스트만 본다.
+- 실기기는 여전히 없다. 대신 CI(`.github/workflows/desktop.yml`)가 두 OS에서 **가상 스피커로 음성을 재생해
+  시스템 소리 캡처 → 자막**까지 본다(`desktop/scripts/e2e_system_audio.py`). 소리·스레드 배선을 건드리면 이 검사가 판정한다.
+- 윈도우 COM: `soundcard`는 처음 import 때 COM을 초기화하고 "이미 초기화됨"을 오류로 본다 — **import 먼저, 그다음
+  `CoInitializeEx`**(`audio.com_init`). 순서를 바꾸면 윈도우에서 소리가 아예 안 열린다(2026-12-25 CI가 잡음).
+- 실행 파일: `sh desktop/scripts/build_exe.sh`(PyInstaller). 태그 `desktop-v*` push → Releases 게시.
+  `scripts/entry.py` 맨 앞의 `multiprocessing.freeze_support()`를 지우면 얼린 앱이 자기 자신을 끝없이 다시 띄운다
+  (맥 시험 빌드에서 16개까지 불어남). 로컬에서 얼린 빌드를 돌린 뒤엔 `pgrep -f dist/live-captions`로 확인할 것.
+- 번역 다듬기(선택)는 Claude `claude-haiku-5-5`, 공식 `anthropic` SDK. 이 맥엔 키가 없어 실제 호출은 미확인.
