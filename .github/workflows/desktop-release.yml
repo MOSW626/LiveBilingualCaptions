@@ -1,0 +1,86 @@
+name: desktop-release
+# Builds the double-click version (no Python needed). A tag `desktop-v*` also publishes it
+# as a GitHub Release; a manual run only builds and tests.
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            archive: live-captions-windows-x64.zip
+          - os: ubuntu-22.04 # oldest runner: the build then runs on newer distros too
+            archive: live-captions-linux-x64.tar.gz
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      HF_HOME: ${{ github.workspace }}/.hf
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libpulse0 libxcb-cursor0 pulseaudio
+      - run: pip install "./desktop[build]"
+      - name: Build
+        working-directory: desktop
+        run: sh scripts/build_exe.sh
+      - uses: actions/cache@v4
+        with:
+          path: .hf
+          key: hf-whisper-base-m2m418-v1
+          enableCrossOsArchive: true
+      - name: Frozen build recognizes and translates speech
+        working-directory: desktop
+        run: |
+          ./dist/live-captions/live-captions --selftest tests/data/jfk.wav
+          if [ "$RUNNER_OS" = "Windows" ]; then cat "$APPDATA/LiveBilingualCaptions/live-captions.log"; fi
+      - name: Frozen build opens its window and does not multiply
+        working-directory: desktop
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          ./dist/live-captions/live-captions &
+          PID=$!
+          sleep 30
+          kill -0 $PID   # still running
+          if [ "$RUNNER_OS" = "Windows" ]; then COUNT=$(tasklist | grep -c live-captions || true)
+          else COUNT=$(pgrep -c -f dist/live-captions/live-captions || true); fi
+          echo "processes: $COUNT"
+          test "$COUNT" -le 3   # the app plus at most its multiprocessing helpers
+          if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM live-captions.exe; else kill $PID; fi
+      - name: Archive
+        working-directory: desktop/dist
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z a -bso0 "../../${{ matrix.archive }}" live-captions
+          else tar czf "../../${{ matrix.archive }}" live-captions; fi
+          ls -la "../../${{ matrix.archive }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+  release:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "Windows · Linux ${GITHUB_REF_NAME#desktop-}" \
+            --notes "압축을 풀고 \`live-captions\` 를 실행하세요. 첫 실행 때 모델 약 600MB를 내려받습니다. 사용법: https://github.com/$GITHUB_REPOSITORY/blob/main/desktop/README.md" \
+            live-captions-windows-x64.zip live-captions-linux-x64.tar.gz

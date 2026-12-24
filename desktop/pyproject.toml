@@ -21,6 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+build = ["pyinstaller>=6.6", "pillow"]
 
 [project.scripts]
 live-captions = "lbc.app:main"
